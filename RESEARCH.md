@@ -107,6 +107,26 @@ This whole layer is independent of encryption and independent of transport — i
 
 This deliberately stops short of decryption: a TLV element tagged `0x7C` signals an encrypted envelope, and actually decrypting/encrypting it is the active Antipode crypto-port request's job, not duplicated here.
 
+### 7. The pairing / initial-configuration sequence (transport-agnostic, confirmed from source)
+
+Separately from the crypto math itself (the subject of the active Antipode crypto-port request), the overall *order of operations* Gadgetbridge follows to pair and configure a Huawei device is documented in `HuaweiSupportProvider.java`'s `initializeDevice*` methods, and is useful groundwork for whoever eventually builds the real connection/pairing state machine on iOS:
+
+1. `GetLinkParamsRequest` (`DeviceConfig.LinkParams`, `0x01`/`0x01`) — initial handshake, negotiates protocol version/capabilities.
+2. `GetDeviceStatusRequest` (`DeviceConfig.DeviceStatus`, `0x01`/`0x16`) — checks whether the device considers itself already bonded.
+3. Branches on an `authMode` value from there: either a HiChain / HiChain-Lite negotiation (`DeviceConfig.SecurityNegotiation` → `DeviceConfig.HiChain`, a 4-step exchange, optionally followed by a PIN-code confirmation step shown on the watch) or, for devices/modes that don't use HiChain, a simpler `DeviceConfig.Auth` (`0x13`) → `DeviceConfig.BondParams` (`0x0F`) → `DeviceConfig.Bond` (`0x0E`) sequence.
+4. Once paired, a long queue of configuration requests fires: battery level, product info, set time, then `DeviceConfig.SupportedServices` (**must be last in this sub-group** — it indirectly kicks off requesting per-service capabilities), followed by expand-capability, accept-agreements, activity type, connect status, do-not-disturb settings, wear status, menstrual/heart-rate-notify capability flags, fitness user info/goal/run-pace/thresholds, notification capabilities/constraints, activate-on-lift, wear location, navigate-on-rotate, the (phone → watch) notification settings, and the (now-corrected) wear-message-push DND toggle.
+
+None of this sequence depends on knowing *how* HiChain's crypto math works internally — that's deliberately left to the active crypto-port request — only on the order these requests are expected to fire in, which this project will need regardless of who finishes the crypto layer or how the BLE-vs-RFCOMM question above resolves.
+
+### 8. Fitness history sync: step and sleep records (transport-agnostic, confirmed from source, now ported)
+
+This is the part that actually matters for "sync to Apple Health" — `FitnessData.MessageCount`/`MessageData` (service `0x07`, commands `0x0A`–`0x0D`) is a two-step history-sync protocol: ask how many buffered records exist in a time range (`MessageCount`), then request that many (`MessageData`).
+
+- **Step records** are bitmap-encoded, one per minute: a container holds a record count, a base Unix timestamp, and a list of per-minute sub-containers, each carrying a small offset (in minutes, added to the base timestamp) and a variable-length payload. That payload starts with a feature bitmap byte (plus an optional second bitmap byte, flagged by the first bitmap's high bit) whose *set* bits say which values follow, in bit order: steps, calories and distance are 2-byte values; heart rate (first bitmap) and SpO2 (second bitmap) are single-byte values. A couple of bits in the first bitmap (`0x01`, `0x10`, `0x20`) are read by Gadgetbridge but never assigned a meaning — ported here as "unknown values" rather than guessed at.
+- **Sleep records** are much thinner, and **incomplete even upstream**: each sub-container is just a `type` byte and a timestamp — except Gadgetbridge reads that timestamp as raw, undecoded bytes rather than computing an actual Unix time the way the step response does. There's no existing reference for that byte layout or for what `type`'s values mean (presumably a sleep-stage classification, by analogy with other trackers, but unconfirmed). This is a separate, much heavier feature from "TruSleep" (`HuaweiTruSleepParser.java`): a raw accelerometer+PPG sensor *file* download whose own sleep-stage analysis is an explicit, not-yet-implemented `FIXME` upstream. Both sleep-related paths are open territory, not just the Notifications/messaging gap in open question #4 below.
+
+Ported to Swift in `Sources/AntipodeProtocol/FitnessHistory.swift` (`FitnessStepSample`, `FitnessSleepSample`, `FitnessStepHistoryResponse`, `FitnessSleepHistoryResponse`, plus request-payload builders), with the step bitmap algorithm validated the same way as the CRC16/framing port: a hand-written Python simulation checked against constructed test vectors before being typed out as Swift — see `Tests/AntipodeProtocolTests/FitnessHistoryTests.swift`.
+
 ## Open questions
 
 ### #1 — Does the Watch Fit 4 expose a BLE path usable from iOS, and if so what does it look like?
@@ -141,14 +161,3 @@ Checked directly: `AsynchronousResponse.java` (Gadgetbridge's dispatcher for pac
 This doesn't mean the Watch Fit 4 can't do it — only that there's no existing community reverse-engineering to port, unlike everything else in this project so far. Two sub-questions worth checking, ideally together with open question #1 once hardware access is available:
 - Does the Watch Fit 4's own firmware/UI even expose a "reply to a notification" feature in the stock Huawei Health experience? (Some fitness-band-class Huawei devices only support dismiss/view, not reply — this may be a watch-tier feature, or may not exist on this model at all.)
 - If it does, a fresh BLE/RFCOMM capture during an actual reply-from-watch interaction (same tooling as open question #1) would be needed to find the real command — `Calls.AnswerCallResponse`'s existing request/response shape (service `0x04`, command `0x01`, watch-initiated) is the closest existing template for what a watch-initiated "action taken" packet looks like, even though it's for call-answering, not messaging.
-
-### Confirmed: the pairing / initial-configuration sequence (transport-agnostic, confirmed from source)
-
-Separately from the crypto math itself (the subject of the active Antipode crypto-port request), the overall *order of operations* Gadgetbridge follows to pair and configure a Huawei device is documented in `HuaweiSupportProvider.java`'s `initializeDevice*` methods, and is useful groundwork for whoever eventually builds the real connection/pairing state machine on iOS:
-
-1. `GetLinkParamsRequest` (`DeviceConfig.LinkParams`, `0x01`/`0x01`) — initial handshake, negotiates protocol version/capabilities.
-2. `GetDeviceStatusRequest` (`DeviceConfig.DeviceStatus`, `0x01`/`0x16`) — checks whether the device considers itself already bonded.
-3. Branches on an `authMode` value from there: either a HiChain / HiChain-Lite negotiation (`DeviceConfig.SecurityNegotiation` → `DeviceConfig.HiChain`, a 4-step exchange, optionally followed by a PIN-code confirmation step shown on the watch) or, for devices/modes that don't use HiChain, a simpler `DeviceConfig.Auth` (`0x13`) → `DeviceConfig.BondParams` (`0x0F`) → `DeviceConfig.Bond` (`0x0E`) sequence.
-4. Once paired, a long queue of configuration requests fires: battery level, product info, set time, then `DeviceConfig.SupportedServices` (**must be last in this sub-group** — it indirectly kicks off requesting per-service capabilities), followed by expand-capability, accept-agreements, activity type, connect status, do-not-disturb settings, wear status, menstrual/heart-rate-notify capability flags, fitness user info/goal/run-pace/thresholds, notification capabilities/constraints, activate-on-lift, wear location, navigate-on-rotate, the (phone → watch) notification settings, and the (now-corrected) wear-message-push DND toggle.
-
-None of this sequence depends on knowing *how* HiChain's crypto math works internally — that's deliberately left to the active crypto-port request — only on the order these requests are expected to fire in, which this project will need regardless of who finishes the crypto layer or how the BLE-vs-RFCOMM question above resolves.
