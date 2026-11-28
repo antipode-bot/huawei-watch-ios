@@ -88,7 +88,7 @@ These, plus the command IDs within DeviceConfig, Notifications, Contacts, Calls,
 
 Two IDs stand out for this project's actual goals (health-data sync + watch-originated messaging):
 - `FitnessData` (`0x07`) is the service to read for Apple Health sync — most of its commands are confirmed above.
-- `Notifications.wearMessagePush` (`0x02`/`0x08`) looks like the most promising lead for "send a message from the watch", but its exact semantics (is it a canned quick-reply picker, free text, or something else?) haven't been confirmed against upstream behavior or real device testing yet — flagging this explicitly rather than assuming.
+- **Correction to an earlier guess in this file**: `Notifications.wearMessagePush` (`0x02`/`0x08`) is *not* a messaging command — checked directly against `SetWearMessagePushRequest.java` upstream, it's a Do-Not-Disturb-while-not-worn on/off toggle. Every command in the Notifications service, including `notificationAction`, is phone → watch (pushing a notification to display); see open question #4 below for what this means for "send a message from the watch".
 
 ### 6. Packet framing: magic byte, length, slicing, CRC16 (transport-agnostic, confirmed from source, now ported)
 
@@ -133,3 +133,22 @@ Even if a BLE path exists, it might be a stripped-down "metrics only" mode rathe
 ### #3 — Exact Watch Fit 4 coordinator specifics (feature flags, protocol version)
 
 The GitHub mirror of Gadgetbridge used for this research is a stale, pre-2025 snapshot (Watch Fit 4 support landed later, upstream now lives on [Codeberg](https://codeberg.org/Freeyourgadget/Gadgetbridge)). The core protocol classes (`HuaweiTLV`, `HuaweiCrypto`, `HuaweiBRCoordinator`/`HuaweiLECoordinator`) are stable enough to be useful, but the exact `HuaweiWatchFit4Coordinator` (feature flags, name-matching regex, protocol version used) hasn't been reviewed yet. Worth re-checking against the live Codeberg source.
+
+### #4 — "Send a message from the watch" has no known reference implementation to port from
+
+Checked directly: `AsynchronousResponse.java` (Gadgetbridge's dispatcher for packets the watch sends unprompted — i.e. not a reply to something the phone asked for) has handlers for `FindPhone`, `MusicControl`, `Calls.AnswerCallResponse`, `DeviceConfig.PhoneInfo`, `Menstrual.ModifyTime`, `FileUpload`, `Watchface`, `App`, `P2P`, `Weather`, `GpsAndTime`, `Ephemeris`, `CameraRemote`, and battery-level change — but **nothing for the `Notifications` service**. Combined with the `wearMessagePush` correction above, this means Gadgetbridge has not reverse-engineered (or does not support) any watch → phone notification-reply or free-text-message path for Huawei devices, at least as of this stale snapshot.
+
+This doesn't mean the Watch Fit 4 can't do it — only that there's no existing community reverse-engineering to port, unlike everything else in this project so far. Two sub-questions worth checking, ideally together with open question #1 once hardware access is available:
+- Does the Watch Fit 4's own firmware/UI even expose a "reply to a notification" feature in the stock Huawei Health experience? (Some fitness-band-class Huawei devices only support dismiss/view, not reply — this may be a watch-tier feature, or may not exist on this model at all.)
+- If it does, a fresh BLE/RFCOMM capture during an actual reply-from-watch interaction (same tooling as open question #1) would be needed to find the real command — `Calls.AnswerCallResponse`'s existing request/response shape (service `0x04`, command `0x01`, watch-initiated) is the closest existing template for what a watch-initiated "action taken" packet looks like, even though it's for call-answering, not messaging.
+
+### Confirmed: the pairing / initial-configuration sequence (transport-agnostic, confirmed from source)
+
+Separately from the crypto math itself (the subject of the active Antipode crypto-port request), the overall *order of operations* Gadgetbridge follows to pair and configure a Huawei device is documented in `HuaweiSupportProvider.java`'s `initializeDevice*` methods, and is useful groundwork for whoever eventually builds the real connection/pairing state machine on iOS:
+
+1. `GetLinkParamsRequest` (`DeviceConfig.LinkParams`, `0x01`/`0x01`) — initial handshake, negotiates protocol version/capabilities.
+2. `GetDeviceStatusRequest` (`DeviceConfig.DeviceStatus`, `0x01`/`0x16`) — checks whether the device considers itself already bonded.
+3. Branches on an `authMode` value from there: either a HiChain / HiChain-Lite negotiation (`DeviceConfig.SecurityNegotiation` → `DeviceConfig.HiChain`, a 4-step exchange, optionally followed by a PIN-code confirmation step shown on the watch) or, for devices/modes that don't use HiChain, a simpler `DeviceConfig.Auth` (`0x13`) → `DeviceConfig.BondParams` (`0x0F`) → `DeviceConfig.Bond` (`0x0E`) sequence.
+4. Once paired, a long queue of configuration requests fires: battery level, product info, set time, then `DeviceConfig.SupportedServices` (**must be last in this sub-group** — it indirectly kicks off requesting per-service capabilities), followed by expand-capability, accept-agreements, activity type, connect status, do-not-disturb settings, wear status, menstrual/heart-rate-notify capability flags, fitness user info/goal/run-pace/thresholds, notification capabilities/constraints, activate-on-lift, wear location, navigate-on-rotate, the (phone → watch) notification settings, and the (now-corrected) wear-message-push DND toggle.
+
+None of this sequence depends on knowing *how* HiChain's crypto math works internally — that's deliberately left to the active crypto-port request — only on the order these requests are expected to fire in, which this project will need regardless of who finishes the crypto layer or how the BLE-vs-RFCOMM question above resolves.

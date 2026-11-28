@@ -89,23 +89,28 @@ public enum DeviceConfigCommand: UInt8 {
     // SecurityNegotiation inner classes when porting the handshake.
 }
 
-/// Commands within the Notifications service (0x02) — phone-notification
-/// mirroring AND the watch -> phone direction (actions taken on the watch,
-/// such as a quick-reply or dismiss). `wearMessagePush` in particular is
-/// the one most relevant to "send messages from the watch".
+/// Commands within the Notifications service (0x02) — phone -> watch
+/// notification mirroring. **Correction** (checked directly against
+/// `Notifications.java` and `SetWearMessagePushRequest.java` upstream,
+/// after an earlier, wrong guess here): every command below is phone ->
+/// watch. `notificationAction` is how the *phone* pushes a notification's
+/// title/sender/body to the watch to display — not a watch -> phone
+/// action. `wearMessagePush` is a Do-Not-Disturb-while-not-worn on/off
+/// toggle (`SetWearMessagePushRequest` reads a boolean DND preference
+/// and sends it) — nothing to do with messaging at all, despite the
+/// name. See RESEARCH.md open question #4: Gadgetbridge does not appear
+/// to implement any watch -> phone message/reply path for Huawei
+/// devices at all, so "send a message from the watch" has no known
+/// reference implementation to port from yet.
 public enum NotificationsCommand: UInt8 {
-    /// Sent watch -> phone when the user acts on a notification (e.g.
-    /// taps a quick-reply button, dismisses it). This is the likely
-    /// entry point for "send a message reply from the watch".
+    /// Phone -> watch: push a notification (title/sender/body, optional
+    /// vibrate) for the watch to display.
     case notificationAction = 0x01
     case notificationConstraints = 0x02
     case notificationState = 0x04
     case notificationCapabilities = 0x05
-    /// Sent watch -> phone: a message composed/picked on the watch
-    /// (e.g. a canned quick-reply) to be delivered as an actual message
-    /// via the phone. Confirm exact semantics against upstream
-    /// `WearMessagePushRequest` before relying on this for the
-    /// messaging feature.
+    /// Phone -> watch: Do-Not-Disturb-while-not-worn on/off. Not a
+    /// messaging command — see the correction note above.
     case wearMessagePush = 0x08
 }
 
