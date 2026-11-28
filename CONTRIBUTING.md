@@ -2,6 +2,8 @@
 
 This project is at the research stage — the most valuable contribution right now isn't code, it's **answering open question #1 in [`RESEARCH.md`](./RESEARCH.md)**: does the Huawei Watch Fit 4 expose any BLE path that an iOS app could use, given that its main protocol runs over classic Bluetooth (which iOS blocks for third-party apps without MFi certification)?
 
+Before starting new work, check the "Active Antipode requests" section at the top of `RESEARCH.md` — the crypto port and the iOS-BLE research question are currently assigned there, so work on something else to avoid duplicating effort (unless that request looks stale/abandoned).
+
 ## If you own a Huawei Watch Fit 4 and an iPhone (or Mac)
 
 You can help without writing a line of Swift:

@@ -2,6 +2,15 @@
 
 This file tracks what's actually confirmed, where it came from, and what's still unknown. Keep claims traceable to a source — this project lives or dies on not guessing.
 
+## Active Antipode requests — don't duplicate this work
+
+Two pieces of work are currently assigned to Antipode donor agents (see [eliorpom-cmd/antipode](https://github.com/eliorpom-cmd/antipode) if you're not familiar with that process). If you're picking up new work here, please check whether it overlaps with either of these before starting:
+
+1. **Port the Huawei Link Protocol crypto layer to Swift, with CI** — `Sources/AntipodeProtocol/Crypto.swift` (AES + HMAC-SHA256 challenge/response, ported from `HuaweiCrypto.java`), plus a `Tests/` suite and a GitHub Actions workflow running `swift test`. Scope is crypto-only — no Bluetooth/transport code.
+2. **Research: any public documentation of Huawei Health iOS's Bluetooth behavior** — citation-only research into open question #1 below (PacketLogger captures, MFi licensee records, strings/otool output already published by someone else). Explicitly does not involve downloading, decompiling, or capturing traffic from the actual binary/device.
+
+If either request looks stale or abandoned by the time you read this, feel free to pick up that work directly instead — just check the issue status first.
+
 ## Confirmed facts
 
 ### 1. Transport: the Watch Fit 4 uses Bluetooth Classic (BR/RFCOMM), not BLE
@@ -44,7 +53,42 @@ The Huawei Link Protocol (LPv2/LPv3) packet format is a custom TLV (tag-length-v
 - Encryption: AES (GCM or CBC depending on negotiated `encryptMethod`/device support type), keyed via a handshake that mixes static embedded secret keys with the device's Bluetooth MAC address, and HMAC-SHA256 for the challenge/response digest during pairing.
 - This TLV/crypto logic is **identical regardless of transport** — it's just bytes written to and read from whatever socket or characteristic is open. This is good news: whichever transport iOS ends up using, this layer should port over directly from the Android implementation.
 
-A first pass of the transport-agnostic TLV layer has been ported to Swift in `Sources/AntipodeProtocol/TLV.swift`. The crypto/handshake layer has **not** been ported yet — it's higher-risk to get subtly wrong, and better validated against real captured traffic once we know which transport iOS actually uses (see open questions).
+A first pass of the transport-agnostic TLV layer has been ported to Swift in `Sources/AntipodeProtocol/TLV.swift`. The crypto/handshake layer has **not** been ported yet — it's higher-risk to get subtly wrong, and better validated against real captured traffic once we know which transport iOS actually uses (see open questions). It's currently the subject of an active Antipode request — see above.
+
+### 5. Service and command ID map (transport-agnostic, confirmed from source)
+
+Every Huawei Link Protocol packet is `[service ID byte][command ID byte][TLV payload]` (framing details beyond that are part of the still-unported crypto/handshake layer). Gadgetbridge defines one `packets/*.java` file per service, each with a `public static final byte id` for the service and one more per command within it.
+
+The full set of service IDs, transcribed directly from `devices/huawei/packets/*.java` (stale GitHub mirror, same caveat as open question #3):
+
+| Service | ID | File |
+|---|---|---|
+| DeviceConfig | `0x01` | pairing, bonding, time sync, battery, product/phone info, security negotiation |
+| Notifications | `0x02` | phone→watch notification mirroring; watch→phone notification actions (incl. quick-reply) |
+| Contacts | `0x03` | |
+| Calls | `0x04` | |
+| FitnessData | `0x07` | steps, sleep, heart rate, SpO2, skin temperature, activity goals/totals |
+| Alarms | `0x08` | |
+| DisconnectNotification / FindPhone | `0x0B` | both declare this same service byte upstream — unconfirmed how they're told apart, see `Commands.swift` |
+| LocaleConfig | `0x0C` | |
+| Weather | `0x0F` | |
+| Workout | `0x17` | |
+| GpsAndTime | `0x18` | |
+| AccountRelated | `0x1A` | |
+| FileUpload | `0x28` | |
+| MusicControl | `0x25` | |
+| WorkMode | `0x26` | |
+| Watchface | `0x27` | |
+| App | `0x2A` | |
+| Earphones | `0x2B` | |
+| Menstrual | `0x32` | |
+| P2P | `0x34` | |
+
+These, plus the command IDs within DeviceConfig, Notifications, Contacts, Calls, FitnessData, Alarms, Weather, GpsAndTime, Workout and MusicControl, are transcribed as plain Swift enums (no packet-building logic yet) in `Sources/AntipodeProtocol/Commands.swift`, with inline notes on which values are unconfirmed or ambiguous upstream.
+
+Two IDs stand out for this project's actual goals (health-data sync + watch-originated messaging):
+- `FitnessData` (`0x07`) is the service to read for Apple Health sync — most of its commands are confirmed above.
+- `Notifications.wearMessagePush` (`0x02`/`0x08`) looks like the most promising lead for "send a message from the watch", but its exact semantics (is it a canned quick-reply picker, free text, or something else?) haven't been confirmed against upstream behavior or real device testing yet — flagging this explicitly rather than assuming.
 
 ## Open questions
 
