@@ -65,6 +65,45 @@ Same spirit as Christian Kudera's 2019 analysis of the Android app, applied to t
 
 If you have both the hardware and are willing to do either of these, open an issue with what you find — even a "no BLE traffic at all, it's definitely MFi/EA" is a useful, project-ending-for-this-approach answer.
 
+#### Desk research findings (2026-11-28)
+
+Only material already published by others was used; no device, Apple Developer account or Huawei binary was involved. Each claim below is tagged **[stated]** (the source says it) or **[inference]** (our reading of it, not confirmed by anyone).
+
+**What Huawei's own documentation says about iPhone connections**
+
+- **[stated]** Huawei's support FAQ says that when a watch/band is paired with an iPhone, *two* Bluetooth channels are set up: one for calls and music, one for syncing data with the Huawei Health app, and that the iPhone's Bluetooth list therefore shows two identical watch names. We could not load the official page body (`en-us00734025`; the site returned only its navigation shell), so this wording comes from a search-engine excerpt of that page: <https://consumer.huawei.com/en/support/content/en-us00734025/>
+- **[stated]** A third-party Huawei news site (not official; Watch GT 3, dated 2022-06-25) says Android phones connect over the single Bluetooth Basic Rate (BR) channel, while "iPhones, on the other hand, connect to the watch via the BR and Bluetooth Low Energy (BLE) channels", with "BR … dedicated to voice calls, and BLE … dedicated to data transmission": <https://www.huaweiupdate.com/pairing-fails-when-connecting-huawei-watch-gt-3-to-my-iphone/>
+- **[stated]** Huawei's iOS pairing guide splits models in two. For "Huawei Watch 4, Huawei Watch GT4, Huawei FIT 4 and latest wearable devices", pairing starts in the Health app (QR code or Bluetooth-name search) and ends with tapping "Pair" on the iPhone. For "Watch 3, GT3 and previous", the user first selects the watch in iOS Settings > Bluetooth, then connects in the Health app. The page does not say BLE or classic and does not name the Fit 3: <https://consumer.huawei.com/ca/support/content/en-us16070600/>
+- **[stated]** Huawei documents a failure mode where the watch is connected in the iOS system Bluetooth list but the Health app still asks the user to pair; it is triggered by renaming the watch in iOS Settings, and is scoped to wearables that support calling: <https://consumer.huawei.com/en/support/content/en-us15868276>
+- **[stated]** On iOS, Bluetooth calls and music control are supported; SMS quick reply and offline music are not (Watch GT Cyber compatibility matrix, iOS column): <https://consumer.huawei.com/en/support/content/en-us15938273/>
+
+**What Apple says third-party apps can reach**
+
+- **[stated]** Apple DTS: "For third-party developers classic Bluetooth is only available via: a limited number of standard protocols, like HFP; an Apple-specific protocol that is available to MFi developers", the latter through ExternalAccessory: <https://developer.apple.com/forums/thread/89698> (Apple DTS, Oct 2017; old, predates iOS 13).
+- **[stated]** Apple DTS, asked whether there is any other way to use classic Bluetooth: "Not really"; External Accessory is for MFi devices only: <https://developer.apple.com/forums/thread/91997> (Nov 2017).
+- **[stated]** Apple's MFi FAQ: accessories using only BLE, Core Bluetooth or standard Bluetooth profiles supported by iOS do not need MFi, and "it is up to the accessory developer or manufacturer to determine whether they wish to authorize specific third-party apps" to use their MFi accessory through External Accessory: <https://mfi.apple.com/faqs>
+- **[stated]** Apple's MFi licensee list is only viewable after signing an NDA and manufacturers opt in, so whether Huawei is a licensee cannot be checked from public sources (same FAQ).
+
+**What is known about the BLE protocol, and the iOS gap**
+
+- **[stated]** A reverse-engineering write-up of the Huawei Link Protocol (LPv2/LPv3, from the Android app) documents a BLE GATT path with write characteristic `0000fe01` and read characteristic `0000fe02` (plus `fe03` notify, `fe04` unknown), and a four-step handshake. Its author writes "I do not own any iOS phone but it should be equivalent to Android in term of keys", i.e. an untested assumption. A commenter reports completing the handshake against a Band 2 from macOS via `bleak` (CoreBluetooth backend); the comment thread was only available to us as a tool-generated summary, so that detail is second-hand: <https://gist.github.com/psolyca/68fdfee0960737c1234f8d7f7a6c143a>
+- **[stated]** The original Android analysis is the 2019 Easterhegg talk: <https://media.ccc.de/v/eh19-186-all-your-fitness-data-belongs-to-you-reverse-engineering-the-huawei-health-android-app>. The talk analyses the Android app (we did not read it in full, only its description and search results); the Gadgetbridge Huawei/Honor docs (<https://gadgetbridge.org/basics/topics/huawei-honor/>, <https://gadgetbridge.org/internals/topics/huawei-honor-specifics>) do not mention iOS.
+
+**How this bears on the two hypotheses in section 3 (all [inference])**
+
+- Huawei's description (a BR channel for calls/music plus a separate BLE channel for Health-app data) fits hypothesis **(b)** better than **(a)**: a BR channel used only for calls and music would be consistent with a standard profile such as HFP, which Apple allows, and Huawei describes the Health-app data going over BLE rather than over External Accessory.
+- This is not confirmation. Nothing found says which GATT service the Watch Fit 4 uses on iOS, whether it is the `FE86`/`fe01`/`fe02` structure seen on Band-class devices, or whether the BLE channel carries the full protocol or only a subset. The "BR for calls, BLE for data" statements are from Huawei support text that is not model-specific for the Fit 4 (the third-party article is for the GT 3). The Gadgetbridge evidence in section 1 that Watch-class devices use RFCOMM on Android is not contradicted: Android and iOS may simply use different transports.
+- Open and unresolved: whether Huawei Health iOS is an MFi licensee (unknowable from public sources), and the actual BLE service/characteristic UUIDs the Fit 4 exposes to an iPhone. Both still need hardware (Option 1 below) or are out of scope for this research (Option 2).
+
+**Searches tried with no relevant result** (so nobody repeats them)
+
+- Any public write-up, teardown, `strings`/class-dump output, PacketLogger or Wireshark capture of Huawei Health on iOS: none found (searched for Huawei Health iOS + CoreBluetooth/ExternalAccessory/MFi; Huawei watch iPhone BLE GATT reverse engineering; Huawei `com.huawei` External Accessory protocol string).
+- An existing open-source iOS client for Huawei/Honor wearables: none found. Related iOS work covers other vendors only (e.g. Xiaomi Mi Band 2: <https://github.com/dotintent/inFullBand>).
+- Gadgetbridge issue/discussion threads about iOS or MFi for Huawei: none found in search results; the Codeberg Watch Fit 3 thread (<https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/6271>) does not mention iOS.
+- Huawei or Honor on a public MFi licensee list: not checkable (list is NDA-gated, see above).
+- Not read: Apple's current Accessory Design Guidelines and the iOS 13 CoreBluetooth BR/EDR GATT notes; the Apple developer documentation pages are JavaScript-rendered and returned no text to us.
+
+
 ### #2 — If it is BLE-only, does it cover everything we want (notifications out, quick-reply in), or just data sync?
 
 Even if a BLE path exists, it might be a stripped-down "metrics only" mode rather than full feature parity with Android's RFCOMM path. Needs to be checked once #1 is answered.
