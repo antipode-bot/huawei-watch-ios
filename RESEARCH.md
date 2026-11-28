@@ -57,7 +57,7 @@ A first pass of the transport-agnostic TLV layer has been ported to Swift in `So
 
 ### 5. Service and command ID map (transport-agnostic, confirmed from source)
 
-Every Huawei Link Protocol packet is `[service ID byte][command ID byte][TLV payload]` (framing details beyond that are part of the still-unported crypto/handshake layer). Gadgetbridge defines one `packets/*.java` file per service, each with a `public static final byte id` for the service and one more per command within it.
+Every Huawei Link Protocol packet is `[service ID byte][command ID byte][TLV payload]`, itself wrapped in the framing described in confirmed fact #6 below (magic byte, length, optional slicing, CRC16). Gadgetbridge defines one `packets/*.java` file per service, each with a `public static final byte id` for the service and one more per command within it.
 
 The full set of service IDs, transcribed directly from `devices/huawei/packets/*.java` (stale GitHub mirror, same caveat as open question #3):
 
@@ -89,6 +89,23 @@ These, plus the command IDs within DeviceConfig, Notifications, Contacts, Calls,
 Two IDs stand out for this project's actual goals (health-data sync + watch-originated messaging):
 - `FitnessData` (`0x07`) is the service to read for Apple Health sync — most of its commands are confirmed above.
 - `Notifications.wearMessagePush` (`0x02`/`0x08`) looks like the most promising lead for "send a message from the watch", but its exact semantics (is it a canned quick-reply picker, free text, or something else?) haven't been confirmed against upstream behavior or real device testing yet — flagging this explicitly rather than assuming.
+
+### 6. Packet framing: magic byte, length, slicing, CRC16 (transport-agnostic, confirmed from source, now ported)
+
+Below the TLV payload, every packet is wrapped in a thin framing layer, read from `HuaweiPacket.java`'s `parseData`/`serializeUnsliced`/`serializeSliced`:
+
+```
+[0x5A magic][uint16 BE length][slice marker][payload: serviceId + commandId + TLV bytes][uint16 BE CRC16]
+```
+
+- **Length** covers everything between itself and the CRC (slice marker byte(s) + serviceId + commandId + TLV bytes), not the whole packet.
+- **Slicing**: when a payload doesn't fit in one transport write (governed by a negotiated slice size — Gadgetbridge defaults to `0xF4` = 244 bytes before negotiation), it's split across several packets. The slice-marker byte is `0x01` (first fragment, carries serviceId+commandId), `0x02` (middle fragment), or `0x03` (last fragment) — anything else means "not sliced". Each sliced fragment also carries a second byte, an incrementing per-fragment counter, right after the marker.
+- **Checksum**: a CRC16 variant — *not* a standard named one (not CCITT, not ANSI/IBM) — computed over every byte from the magic through the payload, with an explicit initial value of `0x0000` (confirmed from the exact call site: `CheckSums.getCRC16(dataNoCRC, 0x0000)`).
+- A handful of service/command combinations (`0x0A`/`0x05`, `0x28`/`0x06`, `0x2C`/`0x05`, `0x1C`/`0x05`) carry a non-TLV payload — flagged upstream with its own `// TODO: this doesn't seem to be TLV` comment, not something this project has resolved either.
+
+This whole layer is independent of encryption and independent of transport — it's the same whether the TLV payload inside is encrypted or not, and whether it travels over BLE or RFCOMM. It's been ported to Swift in `Sources/AntipodeProtocol/Framing.swift` (`HuaweiCRC16`, `HuaweiPacketReassembler`, `HuaweiPacketSerializer`), validated the same way the TLV VarInt port was: a hand-written Python simulation of the exact algorithm, checked against known byte sequences, *before* writing the Swift version, then re-expressed as Swift test vectors in `Tests/AntipodeProtocolTests/FramingTests.swift` (CRC16 known vectors, unsliced + multi-slice round-trips, concatenated-packets-in-one-read, and byte-by-byte fragmented delivery).
+
+This deliberately stops short of decryption: a TLV element tagged `0x7C` signals an encrypted envelope, and actually decrypting/encrypting it is the active Antipode crypto-port request's job, not duplicated here.
 
 ## Open questions
 
