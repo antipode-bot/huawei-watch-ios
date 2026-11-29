@@ -16,9 +16,9 @@
 // root for the full license text.
 //
 // NOTE: this file only covers the transport-agnostic packet format
-// (tag/length/value framing). The encryption/handshake layer
-// (HuaweiCrypto.java upstream) has NOT been ported yet — see
-// RESEARCH.md, open question #1, for why.
+// (tag/length/value framing). The encryption/handshake primitives
+// (HuaweiCrypto.java upstream) live in Crypto.swift — see RESEARCH.md
+// section 4.
 
 import Foundation
 

@@ -14,7 +14,7 @@ You can help without writing a line of Swift:
 ## If you want to help with the Swift/protocol side
 
 - `Sources/AntipodeProtocol/TLV.swift` has a first pass at the packet-encoding layer. It hasn't been tested against real device traffic yet (we have none to test against). Reviewing it against the original `HuaweiTLV.java` in Gadgetbridge for correctness is useful.
-- The crypto/handshake layer (`HuaweiCrypto.java` in Gadgetbridge) hasn't been ported yet — see RESEARCH.md for what it does. Porting it to `CryptoKit`/`CommonCrypto` is a good self-contained task, but ideally validated against a real capture once we have one.
+- The crypto primitives (`HuaweiCrypto.java` in Gadgetbridge) are ported in `Sources/AntipodeProtocol/Crypto.swift` — see RESEARCH.md section 4. Their test vectors come from a Python transcription of the Java, not from a real device, so validating them against a real capture is still valuable. The newer PAKE handshake variant is not ported.
 
 ## Ground rules
 
