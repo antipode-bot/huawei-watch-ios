@@ -1,0 +1,17 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  swift-test:
+    # CryptoKit / CommonCrypto (used by Crypto.swift) are Apple-only, so this
+    # package is tested on macOS, not Linux. See RESEARCH.md section 4.
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Run tests
+        run: swift test
